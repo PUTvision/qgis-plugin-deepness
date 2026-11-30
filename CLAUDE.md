@@ -17,7 +17,7 @@ Supported model types: segmentation, regression, detection (incl. rotated/OBB an
 
 ## Development
 - Branch from and open PRs against `devel` (`master` is for releases).
-- Keep runtime package versions in `requirements.txt` in sync with `dialogs/packages_installer/packages_installer_dialog.py`.
+- Runtime package versions live only in `requirements.txt` - the packages installer (`dialogs/packages_installer/packages_installer_dialog.py`) reads them from there with a simple parser (comments on separate lines only).
 - Heavy deps (`cv2`, `onnxruntime`) are imported lazily via `common/lazy_package_loader.py`, because they may not be installed when the plugin starts. Don't import them at module top level directly.
 - When adding a new model type, register it in `processing/models/model_types.py` (model class + parameters class + map processor).
 
@@ -30,7 +30,8 @@ python3 -m pytest test/test_map_processor_segmentation.py   # single file
 ```
 - Use `xvfb-run -e /dev/stdout python3 -m pytest ...` when no display is available (QGIS crashes otherwise).
 - If tests fail with Qt/opencv conflicts, use `opencv-python-headless` instead of `opencv-python`.
-- CI (`.github/workflows/python-app-ubuntu.yml`) runs flake8 and pytest on Ubuntu 22.04 and 24.04 for every push/PR to `master`/`devel`; it must pass before a PR can be merged.
+- CI (`.github/workflows/python-app-ubuntu.yml`) runs flake8 and pytest on Ubuntu 22.04, 24.04 and 26.04 (QGIS from Ubuntu repos: 3.22 / 3.34 / 3.40; numpy 1.x on the first two, numpy 2.x on 26.04) for every push/PR to `master`/`devel`; it must pass before a PR can be merged.
+- The plugin must work with both numpy 1.x and 2.x - numpy comes with the user's QGIS. Don't install a numpy of a different major version than the system one (CI enforces this via `PIP_CONSTRAINT`), and keep `opencv-python-headless<4.12` (newer requires numpy 2).
 
 ## Lint
 ```
