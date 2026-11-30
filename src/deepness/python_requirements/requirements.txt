@@ -1,9 +1,21 @@
-## CORE ##
-#numpy  # available already from qgis repo
-#pyqt5  # available already from qgis repo
+# Runtime requirements of the plugin.
+#
+# This file is read by the plugin's packages installer (`dialogs/packages_installer/packages_installer_dialog.py`),
+# which installs only `opencv-python-headless` and `onnxruntime-gpu` (as `onnxruntime` with the same version
+# on Windows/macOS) - the version specifiers are taken from here.
+# NOTE - the installer uses a very simple parser: put comments only on separate lines starting with '#',
+# and keep a single `>=`, `<=` or `==` as the first specifier of each package.
+#
+# Provided by QGIS itself, not installed by the plugin: PyQt (PyQt5 in QGIS 3, PyQt6 in QGIS 4), numpy.
 
-# NOTE - keep the same packages and versions in the `packages_installer_dialog.py`
-# onnxruntime >= 1.23.0 required for opset 21/22/23 support
+# numpy is listed for development/CI installs only. The plugin works with numpy 1.x and 2.x, but the major version
+# has to match the one QGIS (and gdal, matplotlib, ...) was built against - CI enforces it with a pip constraint
+# (see .github/workflows/python-app-ubuntu.yml).
 numpy>=1.24.0
+
+# onnxruntime >= 1.23.0 required for ONNX opset 21/22/23 support
 onnxruntime-gpu>=1.23.0
-opencv-python-headless>=4.10.0
+
+# opencv-python-headless >= 4.12 requires numpy >= 2 (would break QGIS built with numpy 1.x),
+# 4.11 works with both numpy 1.x and 2.x
+opencv-python-headless>=4.10.0,<4.12

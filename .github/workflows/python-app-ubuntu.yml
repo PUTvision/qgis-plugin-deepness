@@ -12,8 +12,13 @@ on:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        # default qgis from ubuntu repos:
+        #   22.04: QGIS 3.22, python 3.10, numpy 1.x
+        #   24.04: QGIS 3.34, python 3.12, numpy 1.x
+        #   26.04: QGIS 3.40, python 3.14, numpy 2.x
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
 
     runs-on: ${{ matrix.os }}
 
@@ -27,17 +32,23 @@ jobs:
     - name: Update
       run: |
         sudo apt update
-    - if: matrix.os == 'ubuntu-24.04'
-      run: |
-        sudo apt-get update && sudo apt-get install -y libprotobuf-dev protobuf-compiler
     - name: Install qgis
       run: |
-        sudo apt install -yq qgis
+        sudo apt install -yq qgis xvfb
+    - name: Constrain numpy to the major version qgis was built with
+      run: |
+        # QGIS, gdal, matplotlib etc. from apt are compiled against the system numpy - installing numpy with
+        # a different major version (e.g. numpy 2 on a numpy 1 system) breaks them
+        NUMPY_MAJOR=$(python3 -c "import numpy; print(numpy.__version__.split('.')[0])")
+        echo "numpy<$((NUMPY_MAJOR + 1))" > "$RUNNER_TEMP/constraints.txt"
+        cat "$RUNNER_TEMP/constraints.txt"
+        # applies to all pip calls in the following steps
+        echo "PIP_CONSTRAINT=$RUNNER_TEMP/constraints.txt" >> "$GITHUB_ENV"
     - name: Install dependencies
       run: |
-        pip install --upgrade pip
-        pip install --upgrade -r ./src/deepness/python_requirements/requirements.txt
-        pip install --upgrade -r ./src/deepness/python_requirements/requirements_development.txt
+        python3 -m pip install --upgrade pip
+        python3 -m pip install --upgrade -r ./src/deepness/python_requirements/requirements.txt
+        python3 -m pip install --upgrade -r ./src/deepness/python_requirements/requirements_development.txt
     - name: Lint with flake8
       run: |
         # stop the build if there are Python syntax errors or undefined names
@@ -46,14 +57,16 @@ jobs:
         python3 -m flake8 src/deepness/ --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
     - name: Test with pytest
       run: |
-        export PYTHONPATH="/usr/lib/python3/dist-packages":PYTHONPATH && echo "import qgis" | python3
+        # sanity check - system python3 already sees /usr/lib/python3/dist-packages (don't prepend it to PYTHONPATH,
+        # it would shadow the upgraded pip in ~/.local and break it)
+        python3 -c "import qgis"
         export PYTHONPATH="$PYTHONPATH:$(pwd)/src"
         export PYTHONPATH="$PYTHONPATH:$(pwd)"
 
         # apparently there is some issue with opencv-python-headless, we need to reinstall it
-        pip uninstall opencv-python-headless --yes
+        python3 -m pip uninstall opencv-python-headless --yes
 
-        pip install --upgrade -r ./src/deepness/python_requirements/requirements.txt
+        python3 -m pip install --upgrade -r ./src/deepness/python_requirements/requirements.txt
 
         # we need 'xvfb-run' to simulate UI - otherwise qgis crushes
         xvfb-run -e /dev/stdout python3 -m pytest --cov=src/deepness/ --cov-report html test/
