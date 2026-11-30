@@ -18,7 +18,7 @@ def test__remove_overlaping_detections():
     returns = MapProcessorDetection.remove_overlaping_detections(detections, 0.5)
 
     assert len(detections) == 3254
-    assert len(returns) == 2430
+    assert len(returns) == 2431
 
 
 if __name__ == '__main__':

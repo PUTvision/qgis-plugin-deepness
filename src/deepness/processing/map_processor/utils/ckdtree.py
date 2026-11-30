@@ -13,7 +13,9 @@ class cKDTree:
             return None
         axis = depth % self.data.shape[1]  # alternate between x and y dimensions
         
-        sorted_indices = indices[np.argsort(self.data[indices, axis])]
+        # stable sort - box centers are integers, so there are many ties; an unstable sort orders them
+        # differently depending on numpy version / CPU (SIMD sorting), which changes the tree and the NMS result
+        sorted_indices = indices[np.argsort(self.data[indices, axis], kind="stable")]
         mid = len(sorted_indices) // 2
         node = {
             'index': sorted_indices[mid],
