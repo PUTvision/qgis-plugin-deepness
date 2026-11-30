@@ -548,7 +548,7 @@ class Detector(ModelBase):
         areas = (end_x - start_x + 1) * (end_y - start_y + 1)
 
         # Sort by confidence score of bounding boxes
-        order = np.argsort(score)
+        order = np.argsort(score, kind="stable")  # stable - deterministic order of equal scores
 
         # Iterate bounding boxes
         while order.size > 0:
