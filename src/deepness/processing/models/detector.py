@@ -154,6 +154,12 @@ class Detector(ModelBase):
         if class_names is not None:
             return [len(class_names)]  # If class names are specified, we expect to have exactly this number of channels as specidied
 
+        if self.has_end2end_output():
+            raise Exception(
+                "End-to-end (NMS-free) YOLO output does not encode the number of classes. "
+                "Add class names to the model metadata (Ultralytics export does it by default)."
+            )
+
         model_type_params = self.model_type.get_parameters()
 
         shape_index = -2 if model_type_params.has_inverted_output_shape else -1
@@ -217,6 +223,9 @@ class Detector(ModelBase):
                 boxes, conf, classes = self._postprocessing_YOLO_v6(model_output[0][i])
             elif self.model_type == DetectorType.YOLO_v9:
                 boxes, conf, classes = self._postprocessing_YOLO_v9(model_output[0][i])
+            elif self.has_end2end_output():
+                protos = model_output[1][i] if len(model_output) > 1 else None
+                boxes, conf, classes, masks, rots = self._postprocessing_YOLO_ULTRALYTICS_END2END(model_output[0][i], protos)
             elif self.model_type == DetectorType.YOLO_ULTRALYTICS:
                 boxes, conf, classes = self._postprocessing_YOLO_ULTRALYTICS(model_output[0][i])
             elif self.model_type == DetectorType.YOLO_ULTRALYTICS_SEGMENTATION:
@@ -413,6 +422,62 @@ class Detector(ModelBase):
         rots = outputs_nms[:, -1]
 
         return boxes, conf, classes, rots
+
+    def has_end2end_output(self) -> bool:
+        """Check if the model has the end-to-end (NMS-free) Ultralytics output, e.g. YOLO26 exported with its NMS-free head.
+
+        Such models output (batch, max_det, 6 + extra) with rows [x1, y1, x2, y2, score, class_id, extra...]
+        (for OBB: [x, y, w, h, score, class_id, angle]), instead of (batch, 4 + classes + extra, anchors).
+        The number of anchors is never as small as the row width, so the last dimension tells the layouts apart.
+
+        Returns
+        -------
+        bool
+            True if the output is in the end-to-end format
+        """
+        if self.model_type not in (
+            DetectorType.YOLO_ULTRALYTICS,
+            DetectorType.YOLO_ULTRALYTICS_SEGMENTATION,
+            DetectorType.YOLO_ULTRALYTICS_OBB,
+        ):
+            return False
+
+        row_width = self.outputs_layers[0].shape[-1]
+        if not isinstance(row_width, int):
+            return False  # dynamic number of anchors in the classic layout
+
+        if self.model_type == DetectorType.YOLO_ULTRALYTICS_OBB:
+            return row_width == 7
+        if self.model_type == DetectorType.YOLO_ULTRALYTICS_SEGMENTATION:
+            if len(self.outputs_layers) != 2:
+                return False
+            return row_width == 6 + self.outputs_layers[1].shape[1]
+        return row_width == 6
+
+    def _postprocessing_YOLO_ULTRALYTICS_END2END(self, detections, protos=None):
+        """Postprocess the end-to-end (NMS-free) Ultralytics output of one image.
+
+        Rows are already one per object (no NMS needed), sorted by score:
+        detection and segmentation: [x1, y1, x2, y2, score, class_id, mask coefficients...],
+        OBB: [x, y, w, h, score, class_id, angle].
+        """
+        outputs_filtered = detections[detections[:, 4] >= self.confidence]
+        masks = None
+        rots = None
+
+        if self.model_type == DetectorType.YOLO_ULTRALYTICS_OBB:
+            outputs_filtered = self.xywhr2xyxyr(outputs_filtered, outputs_filtered[:, -1])
+            rots = outputs_filtered[:, -1]
+
+        boxes = np.array(outputs_filtered[:, :4], dtype=int)
+        conf = outputs_filtered[:, 4]
+        classes = np.array(outputs_filtered[:, 5], dtype=int)
+
+        if self.model_type == DetectorType.YOLO_ULTRALYTICS_SEGMENTATION and len(outputs_filtered) > 0:
+            masks_in = np.array(outputs_filtered[:, 6:], dtype=float)
+            masks = self.process_mask(protos, masks_in, boxes)
+
+        return boxes, conf, classes, masks, rots
 
     # based on https://github.com/ultralytics/ultralytics/blob/main/ultralytics/utils/ops.py#L638C1-L638C67
     def process_mask(self, protos, masks_in, bboxes):
