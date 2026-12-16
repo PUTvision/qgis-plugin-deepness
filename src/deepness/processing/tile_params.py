@@ -8,10 +8,7 @@ from typing import Optional, Tuple
 import numpy as np
 from qgis.core import QgsRectangle
 
-from deepness.common.lazy_package_loader import LazyPackageLoader
 from deepness.common.processing_parameters.map_processing_parameters import MapProcessingParameters
-
-cv2 = LazyPackageLoader('cv2')
 
 
 class TileParams:
@@ -144,14 +141,12 @@ class TileParams:
         if mask_img is None:
             return True  # if we don't have a mask, we are going to process all tiles
 
-        roi_slice = self.get_slice_on_full_image_for_copying()
-        mask_roi = mask_img[roi_slice[0]]
-        # check corners first
-        if mask_roi[0, 0] and mask_roi[1, -1] and mask_roi[-1, 0] and mask_roi[-1, -1]:
-            return True  # all corners in mask, almost for sure a good tile
-
-        coverage_percentage = cv2.countNonZero(mask_roi) / (mask_roi.shape[0] * mask_roi.shape[1]) * 100
-        return coverage_percentage > 0  # TODO - for training we can use tiles with higher coverage only
+        # The entire tile (including the overlap) is checked, not only the part copied to the result,
+        # because e.g. detections from the overlap are kept and filtered by the mask only later.
+        # roi_slice is (channels, y, x), while the mask image is 2D (y, x).
+        roi_slice = self.get_slice_on_full_image_for_entire_tile()
+        mask_roi = mask_img[roi_slice[1:]]
+        return bool(np.any(mask_roi))  # TODO - for training we can use tiles with higher coverage only
 
     def set_mask_on_full_img(self, full_result_img, tile_result):
         if tile_result.shape[1] != self.params.tile_size_px or tile_result.shape[2] != self.params.tile_size_px:
